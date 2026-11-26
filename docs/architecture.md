@@ -394,7 +394,8 @@ diffs two scans into added, removed and changed findings, where "changed" groups
 under a different vulnerability. **SBOM export** produces CycloneDX 1.5 and SPDX 2.3 JSON from a
 pure-function builder (no external libraries), suitable for EU Cyber Resilience Act compliance, and
 **SBOM import** accepts external CycloneDX or SPDX uploads, auto-detects the format, matches the
-components against the vulnerability DB, and creates a target and scan of type `sbom-import`. It takes at
+components with Trivy and Grype in the sidecar (scan type `sbom`, `SCA_SBOM_IMPORT_SCANNERS`) or against
+the local vulnerability DB, and creates a target and scan of type `sbom-import`. It takes at
 most `SCA_SBOM_IMPORT_MAX_COMPONENTS` (25,000) components, and the write gate resolves the target exactly
 as the import does (a blank name counts as unset, so the file names the target). **VEX**
 status annotations (`not_affected`, `affected`, `fixed`, `under_investigation`) carry justification and

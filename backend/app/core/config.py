@@ -286,6 +286,15 @@ class Settings(BaseSettings):
     # Most components one imported SBOM may carry. Imports land in the shared
     # coverage index that the dashboard and the search suggestions read.
     sca_sbom_import_max_components: int = 25000
+    # Scanners an imported SBOM goes to when the request names none, comma
+    # separated: "trivy", "grype" or both. Empty: the components are matched
+    # against the local vulnerability DB only (no distro advisories, so OS
+    # packages of an SBOM get few or wrong matches). With scanners the import
+    # runs like an image scan: status "pending", findings arrive in the background.
+    sca_sbom_import_scanners: str = ""
+    # Most scanner-matched SBOM imports waiting or running at once. Each keeps
+    # its document in memory until the sidecar is done; more are refused (429).
+    sca_sbom_import_max_pending: int = 10
     # Checks (scans without a target, see app/services/scan_checks.py) are
     # deleted this many days after they were submitted. At least 1.
     sca_check_retention_days: int = 7

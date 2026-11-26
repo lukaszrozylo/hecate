@@ -218,6 +218,8 @@ walkthrough and the in-app MCP page (`/info/mcp`) for the live OAuth metadata.
 | `SCA_SOURCE_ARCHIVE_MAX_BYTES` | `52428800` | Max uploaded source archive size (50 MiB). |
 | `SCA_CHECK_RETENTION_DAYS` | `7` | Days after which a check (a scan without a target, see [Checks](sca-scanning.md#checks)) is deleted with its findings and SBOM. At least 1. |
 | `SCA_SBOM_IMPORT_MAX_COMPONENTS` | `25000` | Most components one imported SBOM may carry (CycloneDX `components` / SPDX `packages`); a larger one is refused with 400. |
+| `SCA_SBOM_IMPORT_SCANNERS` | *(empty)* | Scanners an imported SBOM goes to when the request names none: `trivy`, `grype` or both, comma separated. Empty: the components are matched against the local vulnerability DB only, which has no distro advisories. With scanners the import runs in the background like an image scan. See [SBOM import](sca-scanning.md#sbom-import). |
+| `SCA_SBOM_IMPORT_MAX_PENDING` | `10` | Most scanner-matched SBOM imports waiting or running at once. Each keeps its document in memory until the sidecar is done; more are refused with 429. |
 | `SCA_VEX_SOURCE_TIMEOUT_SECONDS` | `20` | Timeout for fetching one VEX source of a scan target. |
 | `SCA_VEX_SOURCE_MAX_BYTES` | `10485760` | Largest VEX source document read (10 MiB). |
 | `SCA_VEX_SOURCES_ALLOW_PRIVATE_HOSTS` | `false` | Let VEX source URLs point at private or internal addresses. Off, a host that resolves to one is refused. |

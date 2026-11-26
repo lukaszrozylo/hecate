@@ -27,6 +27,27 @@ def normalize_scanners(scanners: list[str]) -> list[str]:
     return unique
 
 
+SBOM_IMPORT_SCANNERS = frozenset({"trivy", "grype"})
+
+
+def normalize_sbom_import_scanners(scanners: list[str] | str | None) -> list[str]:
+    """Scanners for an imported SBOM, each once, in the order given; [] for none.
+
+    A string is a comma-separated list (the SCA_SBOM_IMPORT_SCANNERS setting,
+    the upload form). Only Trivy and Grype can match an existing SBOM.
+    """
+    if isinstance(scanners, str):
+        scanners = [s.strip() for s in scanners.split(",")]
+    unique = list(dict.fromkeys(s for s in (scanners or []) if s))
+    invalid = set(unique) - SBOM_IMPORT_SCANNERS
+    if invalid:
+        raise ValueError(
+            f"Scanners not supported for an SBOM import: {', '.join(sorted(invalid))}. "
+            f"Valid: {', '.join(sorted(SBOM_IMPORT_SCANNERS))}"
+        )
+    return unique
+
+
 TARGET_NAME_MAX_LENGTH = 200
 
 
@@ -124,6 +145,14 @@ class ImportSbomRequest(BaseModel):
         description="Reuse existing target ID",
     )
     check: bool = Field(default=False, description="Import as a check: no target, report only, expires")
+    scanners: list[str] | None = Field(
+        default=None,
+        description=(
+            "Match the SBOM with these scanners (trivy, grype) instead of the local vulnerability DB. "
+            "The import then runs in the background like an image scan. "
+            "Omitted: SCA_SBOM_IMPORT_SCANNERS; [] forces the local DB."
+        ),
+    )
 
     model_config = {"populate_by_name": True}
 

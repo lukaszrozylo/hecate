@@ -233,13 +233,32 @@ still raise `GRYPE_TIMEOUT_SECONDS` and recreate the scanner.
 ## SBOM, VEX & licenses
 
 Each scan produces a software bill of materials you can export as **CycloneDX 1.5** or **SPDX 2.3**, and
-you can import an external SBOM to match its components against the vulnerability database without
-running a scanner. Findings can be annotated with **VEX** status (`not_affected`, `affected`, `fixed`,
+you can import an external SBOM and match its components with Trivy and Grype or against the local
+vulnerability database (see [SBOM import](#sbom-import)). Findings can be annotated with **VEX** status (`not_affected`, `affected`, `fixed`,
 `under_investigation`) and dismissed when irrelevant — both carry forward automatically onto matching
 findings on the next rescan. VEX exports as CycloneDX VEX and imports from CycloneDX VEX or OpenVEX, either as a
 file or as a VEX source URL on the target that is read again after every scan. **License compliance** checks
 every component's licenses against your policy after each scan. These workflows are covered in depth in
 [Reading Scan Results](sca/scan-results.md) and [License Compliance](sca/licenses.md).
+
+## SBOM import
+
+`POST /api/v1/scans/import-sbom` (JSON) and `POST /api/v1/scans/import-sbom/upload` (file) take a
+CycloneDX or SPDX JSON SBOM. How its components are matched depends on the scanners:
+
+- **Trivy and/or Grype** (`"scanners": ["trivy", "grype"]`, `?scanners=trivy,grype` on the upload, or
+  `SCA_SBOM_IMPORT_SCANNERS`): the sidecar runs `trivy sbom` and `grype sbom:` on the document. The
+  import runs like an image scan: it starts `pending`, and the findings get the same fix-version,
+  severity and VEX passes. The SBOM of the scan is the imported document; the scanners add findings only.
+- **None** (`"scanners": []`, or the setting empty): the components are matched against the local
+  vulnerability DB right away. That DB has no distro advisories: an OS package whose binary name differs
+  from its source (`libc6` from `glibc`) gets no match, and a backported fix is not seen.
+
+For OS packages the SBOM must name the distribution. Grype reads it from the purl qualifiers `distro`
+and `upstream` (`pkg:deb/debian/libssl3@3.0.16-1~deb12u1?distro=debian-12&upstream=openssl`). Trivy
+reads OS packages of a CycloneDX SBOM only when it has a component of type `operating-system` and each
+OS package carries its source package in the property `aquasecurity:trivy:SrcName`; without them it
+reports application packages only. SBOMs made by Trivy and Syft carry this data.
 
 ## CI/CD submission
 

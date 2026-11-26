@@ -207,8 +207,21 @@ async def run_scanner(
     target: str,
     target_type: str,
     source_dir: str | None = None,
+    sbom_path: str | None = None,
 ) -> ScannerResult:
-    """Run a scanner tool and return parsed results."""
+    """Run a scanner tool and return parsed results.
+
+    ``sbom_path`` is the sidecar's own copy of an imported SBOM (type "sbom");
+    only Trivy and Grype take it, /scan rejects other scanners for that type.
+    """
+    if target_type == "sbom":
+        if not sbom_path:
+            return ScannerResult(scanner=scanner_name, format="unknown", report={}, error="No SBOM file")
+        if scanner_name == "trivy":
+            return await _run_trivy_sbom(sbom_path)
+        if scanner_name == "grype":
+            return await _run_grype_sbom(sbom_path)
+        return ScannerResult(scanner=scanner_name, format="unknown", report={}, error=f"{scanner_name} cannot scan an SBOM")
     if scanner_name == "trivy":
         return await _run_trivy(target, target_type, source_dir)
     elif scanner_name == "grype":
@@ -645,6 +658,39 @@ async def _run_grype(target: str, target_type: str, source_dir: str | None = Non
             shutil.rmtree(clone_dir, ignore_errors=True)
         if sbom_dir:
             shutil.rmtree(sbom_dir, ignore_errors=True)
+
+
+async def _run_trivy_sbom(sbom_path: str) -> ScannerResult:
+    """Match an imported SBOM with Trivy (`trivy sbom`).
+
+    Trivy finds OS package vulnerabilities only when the SBOM names the OS (a
+    CycloneDX component of type operating-system) and the source package of each
+    OS package; without them it reports application packages only.
+    """
+    cmd = ["trivy", "sbom", "--format", "json", "--quiet", sbom_path]
+    try:
+        stdout, stderr, rc = await _run_command(cmd, timeout=_scanner_timeout("trivy"))
+    except RuntimeError as exc:
+        return ScannerResult(scanner="trivy", format="trivy-json", report={}, error=str(exc))
+    if rc != 0 and not stdout.strip():
+        return ScannerResult(scanner="trivy", format="trivy-json", report={}, error=f"Trivy failed (exit {rc}): {_sanitize_error(stderr)}")
+    return await _parse_json_output(stdout, "trivy", "trivy-json")
+
+
+async def _run_grype_sbom(sbom_path: str) -> ScannerResult:
+    """Match an imported SBOM with Grype (`grype sbom:<file>`).
+
+    Grype takes the distro and the source package from the purl qualifiers
+    ``distro`` and ``upstream``. The path is the sidecar's own temp file.
+    """
+    cmd = ["grype", f"sbom:{sbom_path}", "-o", "json", "--quiet"]
+    try:
+        stdout, stderr, rc = await _run_command(cmd, timeout=_scanner_timeout("grype", default=1800))
+    except RuntimeError as exc:
+        return ScannerResult(scanner="grype", format="grype-json", report={}, error=str(exc))
+    if rc != 0 and not stdout.strip():
+        return ScannerResult(scanner="grype", format="grype-json", report={}, error=f"Grype failed (exit {rc}): {_sanitize_error(stderr)}")
+    return await _parse_json_output(stdout, "grype", "grype-json")
 
 
 async def _run_syft(target: str, target_type: str, source_dir: str | None = None) -> ScannerResult:

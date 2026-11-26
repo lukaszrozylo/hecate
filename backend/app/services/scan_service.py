@@ -41,10 +41,11 @@ from app.services.scan_parser import (
     parse_osv_json,
     parse_sarif,
     parse_semgrep_json,
+    parse_spdx_sbom,
     parse_trivy_json,
     parse_trufflehog_json,
 )
-from app.schemas.scan import VALID_SCANNERS, normalize_scanners
+from app.schemas.scan import VALID_SCANNERS, normalize_sbom_import_scanners, normalize_scanners
 from app.services.scan_checks import check_expires_at, is_check_target, new_check_target_id, not_check_target
 from app.services.scan_target_validation import validate_scan_target
 
@@ -54,6 +55,12 @@ log = structlog.get_logger()
 _running_scan_tasks: dict[str, asyncio.Task] = {}
 # Why a tracked scan task was cancelled, written to the scan's error field.
 _cancel_reasons: dict[str, str] = {}
+# Scanner-matched SBOM imports not finished yet; each task holds its document.
+_pending_sbom_scans: set[str] = set()
+
+
+class SbomImportQueueFull(Exception):
+    """SCA_SBOM_IMPORT_MAX_PENDING scanner-matched SBOM imports are already waiting or running."""
 
 # A scan without a task this long after it was created has lost its task.
 STALE_SCAN_GRACE_SECONDS = 120
@@ -539,6 +546,8 @@ class ScanService:
         source: str,
         submitted_at: datetime,
         source_archive_base64: str | None = None,
+        sbom_document: dict[str, Any] | None = None,
+        sbom_format: str | None = None,
     ) -> None:
         """Execute scan in background with concurrency limiting.
 
@@ -562,6 +571,7 @@ class ScanService:
 
                 await self._run_scan_background_inner(
                     scan_id, target, target_id, target_type, scanners, source, started_at, source_archive_base64,
+                    sbom_document=sbom_document, sbom_format=sbom_format,
                 )
                 finished_at = datetime.now(tz=UTC)
                 publish_job_completed(f"sca_scan_{scan_id}", started_at, finished_at, scan_id=scan_id)
@@ -686,17 +696,30 @@ class ScanService:
         target_name: str | None = None,
         target_id: str | None = None,
         check: bool = False,
+        scanners: list[str] | None = None,
     ) -> dict[str, Any]:
         """Import an external SBOM file. Creates target + scan + components + matched findings.
 
         As a check no target is created: the name only labels the report, and
         the scan expires like every check (scan_checks.py).
+
+        With ``scanners`` (Trivy, Grype; default SCA_SBOM_IMPORT_SCANNERS) the
+        sidecar matches the SBOM with them, like an image scan: the scan starts
+        "pending" and the findings arrive in the background. Without, the
+        components are matched against the local vulnerability DB right away.
         """
         from app.services.scan_parser import parse_cyclonedx_sbom, parse_spdx_sbom
 
         format = format or detect_sbom_format(sbom_data)
         if not format:
             raise ValueError("Cannot auto-detect SBOM format. Provide 'format' parameter.")
+        chosen_scanners = normalize_sbom_import_scanners(
+            settings.sca_sbom_import_scanners if scanners is None else scanners
+        )
+        if chosen_scanners and len(_pending_sbom_scans) >= max(1, settings.sca_sbom_import_max_pending):
+            raise SbomImportQueueFull(
+                f"{len(_pending_sbom_scans)} SBOM imports are already queued for the scanners; try again later."
+            )
         # Checked before anything is written: the body limit alone admits about
         # a million minimal components.
         raw = sbom_data.get("components" if format == "cyclonedx-json" else "packages")
@@ -718,10 +741,13 @@ class ScanService:
                 target_id=target_id,
                 type="sbom-import",
                 name=target_name,
-                scanners=["sbom-import"],
+                scanners=chosen_scanners or ["sbom-import"],
                 auto_scan=False,
             )
             await self.target_repo.upsert(target_doc)
+
+        if chosen_scanners:
+            return await self._submit_sbom_scan(sbom_data, format, target_id, target_name, chosen_scanners, check)
 
         # Create scan record
         started_at = datetime.now(tz=UTC)
@@ -815,6 +841,68 @@ class ScanService:
             "findings_count": len(all_findings),
             "sbom_component_count": comp_count,
             "summary": summary,
+            "check": check,
+            "expires_at": scan_doc.expires_at,
+        }
+
+    async def _submit_sbom_scan(
+        self,
+        sbom_data: dict[str, Any],
+        format: str,
+        target_id: str,
+        target_name: str,
+        scanners: list[str],
+        check: bool,
+    ) -> dict[str, Any]:
+        """Start the background scan of an imported SBOM (scanner sidecar, type "sbom").
+
+        Runs through the same pipeline as an image scan (semaphore, resource
+        wait, parsers, severity and fix-version passes, VEX carry-forward); the
+        SBOM components come from the document itself.
+        """
+        submitted_at = datetime.now(tz=UTC)
+        scan_doc = ScanDocument(
+            target_id=target_id,
+            target_name=target_name,
+            check=check,
+            expires_at=check_expires_at(submitted_at) if check else None,
+            scanners=scanners,
+            status="pending",
+            source="sbom-import",
+            started_at=submitted_at,
+        )
+        scan_id = await self.scan_repo.insert(scan_doc)
+        await self.target_repo.update_running_state(target_id, True, scan_id, "pending")
+
+        task = asyncio.create_task(
+            self._run_scan_background(
+                scan_id=scan_id,
+                target=target_name,
+                target_id=target_id,
+                target_type="sbom",
+                scanners=scanners,
+                source="sbom-import",
+                submitted_at=submitted_at,
+                sbom_document=sbom_data,
+                sbom_format=format,
+            )
+        )
+        _running_scan_tasks[scan_id] = task
+        _pending_sbom_scans.add(scan_id)
+
+        def _done(_t: asyncio.Task) -> None:
+            _running_scan_tasks.pop(scan_id, None)
+            _pending_sbom_scans.discard(scan_id)
+
+        task.add_done_callback(_done)
+
+        return {
+            "scan_id": scan_id,
+            "target_id": target_id,
+            "status": "pending",
+            "findings_count": 0,
+            "sbom_component_count": 0,
+            "summary": ScanSummary(),
             "check": check,
             "expires_at": scan_doc.expires_at,
         }
@@ -1058,6 +1146,8 @@ class ScanService:
         source: str,
         started_at: datetime,
         source_archive_base64: str | None = None,
+        sbom_document: dict[str, Any] | None = None,
+        sbom_format: str | None = None,
     ) -> None:
         """Inner scan logic, separated to allow CancelledError handling in the wrapper."""
 
@@ -1095,6 +1185,7 @@ class ScanService:
                     scanners=[scanner_name],
                     source_archive_base64=source_archive_base64,
                     source_token=source_token,
+                    sbom_document=sbom_document,
                 )
                 if metadata and not scan_metadata:
                     scan_metadata = metadata
@@ -1130,6 +1221,8 @@ class ScanService:
                 try:
                     if fmt == "trivy-json":
                         findings, components, _ = parse_trivy_json(report, scan_id, target_id)
+                        if target_type == "sbom":
+                            components = []  # the SBOM rows are the imported document's
                     elif fmt == "grype-json":
                         findings, _ = parse_grype_json(report, scan_id, target_id)
                     elif fmt == "cyclonedx-json":
@@ -1194,6 +1287,18 @@ class ScanService:
         # the same repo, intermittently tripping the clone timeout under
         # contention and failing the whole scan). Container images and
         # uploaded-archive scans keep their existing path.
+        # An imported SBOM keeps its own components as the scan's SBOM; the
+        # scanners only add the findings.
+        if target_type == "sbom" and sbom_document is not None:
+            if sbom_format == "cyclonedx-json":
+                doc_components, _ = parse_cyclonedx_sbom(sbom_document, scan_id, target_id)
+            else:
+                doc_components, _ = parse_spdx_sbom(sbom_document, scan_id, target_id)
+            if doc_components:
+                await self.sbom_repo.bulk_insert(doc_components)
+                all_components.extend(doc_components)
+                unique_component_keys.update((c.name, c.version) for c in doc_components)
+
         use_shared_checkout = target_type == "source_repo" and not source_archive_base64
         try:
             if use_shared_checkout:
@@ -3550,6 +3655,7 @@ class ScanService:
         scanners: list[str],
         source_archive_base64: str | None = None,
         source_token: str | None = None,
+        sbom_document: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """Call the scanner sidecar HTTP API. Returns (results, metadata).
 
@@ -3566,6 +3672,8 @@ class ScanService:
             payload["sourceArchiveBase64"] = source_archive_base64
         if source_token:
             payload["sourceToken"] = source_token
+        if sbom_document is not None:
+            payload["sbomDocument"] = sbom_document
         timeout = self._resolve_sidecar_http_timeout(scanners)
         async with scanner_client(timeout=timeout) as client:
             response = await client.post(url, json=payload)

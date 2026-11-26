@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- SBOM import with Trivy and Grype: `scanners` on `POST /api/v1/scans/import-sbom` and the upload, default `SCA_SBOM_IMPORT_SCANNERS`. The sidecar matches the document with `trivy sbom` / `grype sbom:` (scan type `sbom`), and the import runs like an image scan, with distro advisories, fix versions, severity and VEX passes. The local DB match had no distro data: OS packages such as `libc6` got no findings, backported fixes were reported, and a deb package could match a CVE of a same-named package of another ecosystem. At most `SCA_SBOM_IMPORT_MAX_PENDING` (10) such imports wait at once; more get 429.
+
 ### Changed
 
 ### Fixed

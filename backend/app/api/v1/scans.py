@@ -56,10 +56,11 @@ from app.schemas.scan import (
     SubmitScanRequest,
     SubmitScanResponse,
     SupplyChainSummarySchema,
+    TARGET_NAME_MAX_LENGTH,
     TargetSbomDiffResponse,
     TargetVexSourcesRequest,
     TargetWritePasswordRequest,
-    TARGET_NAME_MAX_LENGTH,
+    normalize_sbom_import_scanners,
     normalize_target_name,
 )
 from app.schemas.vex import (
@@ -103,7 +104,7 @@ from app.services.scan_attack_chain_service import (
 )
 from app.services.license_compliance_service import LicenseComplianceService
 from app.services.scan_checks import is_check_target
-from app.services.scan_service import ScanService, get_scan_service
+from app.services.scan_service import SbomImportQueueFull, ScanService, get_scan_service
 from app.services.vex_service import VexService
 from app.services.vex_review import review_state
 
@@ -707,6 +708,7 @@ async def import_sbom(
             target_name=request.target_name,
             target_id=request.target_id,
             check=request.check,
+            scanners=request.scanners,
         )
         summary = result.get("summary")
         return SubmitScanResponse(
@@ -719,6 +721,8 @@ async def import_sbom(
             check=result.get("check", False),
             expires_at=result.get("expires_at"),
         )
+    except SbomImportQueueFull as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -729,6 +733,10 @@ async def import_sbom_upload(
     target_name: str | None = Query(default=None, alias="targetName"),
     format: str | None = Query(default=None),
     check: bool = Query(default=False, description="Import as a check: no target, report only, expires"),
+    scanners: str | None = Query(
+        default=None,
+        description="Comma-separated: match with trivy and/or grype in the background. Omitted: SCA_SBOM_IMPORT_SCANNERS",
+    ),
     _auth: None = Depends(require_target_write_sbom_upload),
     service: ScanService = Depends(get_scan_service),
 ) -> SubmitScanResponse:
@@ -749,6 +757,7 @@ async def import_sbom_upload(
             format=format,
             target_name=target_name,
             check=check,
+            scanners=None if scanners is None else normalize_sbom_import_scanners(scanners),
         )
         summary = result.get("summary")
         return SubmitScanResponse(
@@ -761,6 +770,8 @@ async def import_sbom_upload(
             check=result.get("check", False),
             expires_at=result.get("expires_at"),
         )
+    except SbomImportQueueFull as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import shutil
+import tempfile
 import time
 import tomllib
 import uuid
@@ -130,6 +132,9 @@ app = FastAPI(
 )
 
 VALID_SCANNERS = {"trivy", "grype", "syft", "osv-scanner", "hecate", "dockle", "dive", "semgrep", "trufflehog", "devskim", "govulncheck"}
+# Scanners that match an existing SBOM against their vulnerability databases
+# (with distro advisories, so OS packages and backports are handled).
+SBOM_SCANNERS = {"trivy", "grype"}
 
 
 def _max_concurrent_scans() -> int:
@@ -362,13 +367,28 @@ async def scan(request: ScanRequest) -> ScanResponse:
             detail=f"Invalid scanners: {', '.join(sorted(invalid))}. Valid: {', '.join(sorted(VALID_SCANNERS))}",
         )
 
-    if request.type not in ("container_image", "source_repo"):
-        raise HTTPException(status_code=400, detail="type must be 'container_image' or 'source_repo'")
+    if request.type not in ("container_image", "source_repo", "sbom"):
+        raise HTTPException(status_code=400, detail="type must be 'container_image', 'source_repo' or 'sbom'")
+
+    if request.type == "sbom":
+        if not request.sbom_document:
+            raise HTTPException(status_code=400, detail="type 'sbom' needs sbomDocument")
+        if request.source_archive_base64 or request.source_token:
+            raise HTTPException(status_code=400, detail="sbomDocument excludes sourceArchiveBase64 and sourceToken")
+        unsupported = set(request.scanners) - SBOM_SCANNERS
+        if unsupported:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Scanners not supported for an SBOM: {', '.join(sorted(unsupported))}. "
+                f"Valid: {', '.join(sorted(SBOM_SCANNERS))}",
+            )
+    elif request.sbom_document is not None:
+        raise HTTPException(status_code=400, detail="sbomDocument is only valid for type 'sbom'")
 
     # Reject a target that could inject into git/skopeo/trivy argv before it
-    # reaches any subprocess. Skipped when an uploaded archive supplies the
-    # working tree (the target is then only a label, never executed).
-    if not request.source_archive_base64:
+    # reaches any subprocess. Skipped when an uploaded archive or an SBOM
+    # supplies the input (the target is then only a label, never executed).
+    if not request.source_archive_base64 and request.type != "sbom":
         try:
             validate_scan_target(request.target, request.type)
         except UnsafeScanTarget as exc:
@@ -407,12 +427,28 @@ async def _scan(request: ScanRequest) -> ScanResponse:
         token_entry["created_at"] = time.monotonic()
         token_entry["refcount"] = token_entry.get("refcount", 0) + 1
 
+    # An SBOM goes to a file this call owns, in a directory of its own: the
+    # scanners only ever see a path the sidecar made, never one from the request.
+    sbom_dir: str | None = None
+    sbom_path: str | None = None
+    if request.type == "sbom":
+        sbom_dir = tempfile.mkdtemp(prefix="hecate-sbom-")
+        sbom_path = os.path.join(sbom_dir, "sbom.json")
+        try:
+            await asyncio.to_thread(Path(sbom_path).write_text, json.dumps(request.sbom_document))
+        except OSError as exc:
+            shutil.rmtree(sbom_dir, ignore_errors=True)
+            raise HTTPException(status_code=500, detail=f"Cannot store SBOM: {exc}") from exc
+
     results: list[ScannerResult] = []
     metadata = ScanMetadata()
     _active_scans += 1
     try:
         for scanner_name in dict.fromkeys(request.scanners):
-            result = await run_scanner(scanner_name, request.target, request.type, source_dir=source_dir)
+            if sbom_path:
+                result = await run_scanner(scanner_name, request.target, request.type, sbom_path=sbom_path)
+            else:
+                result = await run_scanner(scanner_name, request.target, request.type, source_dir=source_dir)
             results.append(result)
 
         # Collect metadata
@@ -428,6 +464,8 @@ async def _scan(request: ScanRequest) -> ScanResponse:
         # Only delete a checkout this call owns (uploaded archive). A
         # token-resolved checkout is released back to /cleanup-source — just drop
         # the refcount so the reaper can reclaim it if the backend crashed.
+        if sbom_dir:
+            shutil.rmtree(sbom_dir, ignore_errors=True)
         if owns_source_dir and source_dir:
             shutil.rmtree(source_dir, ignore_errors=True)
         elif token_entry is not None:

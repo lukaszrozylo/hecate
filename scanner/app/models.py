@@ -22,6 +22,12 @@ class ScanRequest(BaseModel):
     source_token: str | None = Field(
         default=None, alias="sourceToken", serialization_alias="sourceToken"
     )
+    # An imported SBOM (CycloneDX or SPDX JSON) for type "sbom": the sidecar
+    # writes it to a temp file of its own and runs `grype sbom:` / `trivy sbom`
+    # on it. The target is then only a label, never executed.
+    sbom_document: dict[str, Any] | None = Field(
+        default=None, alias="sbomDocument", serialization_alias="sbomDocument"
+    )
 
     model_config = {"populate_by_name": True}
 
