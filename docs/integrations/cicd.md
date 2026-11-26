@@ -100,6 +100,24 @@ curl -sS -X POST "${HECATE_URL}/api/v1/scans" \
 An SBOM is checked the same way: `"check": true` in the body of `POST /api/v1/scans/import-sbom`, or
 `?check=true` on `POST /api/v1/scans/import-sbom/upload`.
 
+## Importing SBOMs from a tool
+
+A tool that produces SBOMs (a build step, a runtime security platform) imports them with a token
+holding the `sbom:import` scope, best limited to the target ids the tool owns (see
+[Target patterns](../security-access-control.md#target-patterns)). `targetId` picks the target,
+`targetName` names it, and `group` sets its application group on every import, so the Targets tab
+groups the tool's targets:
+
+```bash
+jq -n --slurpfile bom bom.json \
+  '{targetId: "mytool:prod/shop/web", targetName: "shop/web", group: "prod/shop", sbom: $bom[0]}' |
+curl -sS -X POST "${HECATE_URL}/api/v1/scans/import-sbom" \
+  -H "X-API-Key: ${SBOM_TOKEN}" -H "Content-Type: application/json" --data-binary @-
+```
+
+The upload endpoint takes `targetName` and `group` as query parameters; it has no `targetId`, so its
+target is `sbom-import-` plus the name.
+
 ## A representative pipeline
 
 The shape of the integration is the same regardless of platform: submit, poll, then read the

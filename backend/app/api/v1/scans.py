@@ -30,6 +30,7 @@ from app.schemas.scan import (
     ConsolidatedSbomResponse,
     ConsolidatedTargetSchema,
     ImportSbomRequest,
+    normalize_import_group,
     SbomComponentListResponse,
     SbomComponentResponse,
     ScanComparisonChangedSchema,
@@ -707,6 +708,7 @@ async def import_sbom(
             target_name=request.target_name,
             target_id=request.target_id,
             check=request.check,
+            group=request.group,
         )
         summary = result.get("summary")
         return SubmitScanResponse(
@@ -729,6 +731,7 @@ async def import_sbom_upload(
     target_name: str | None = Query(default=None, alias="targetName"),
     format: str | None = Query(default=None),
     check: bool = Query(default=False, description="Import as a check: no target, report only, expires"),
+    group: str | None = Query(default=None, description="Application group of the target, set on every import"),
     _auth: None = Depends(require_target_write_sbom_upload),
     service: ScanService = Depends(get_scan_service),
 ) -> SubmitScanResponse:
@@ -749,6 +752,7 @@ async def import_sbom_upload(
             format=format,
             target_name=target_name,
             check=check,
+            group=normalize_import_group(group),
         )
         summary = result.get("summary")
         return SubmitScanResponse(

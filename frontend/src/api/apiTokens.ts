@@ -18,6 +18,7 @@ export const fetchApiTokens = async (): Promise<ApiToken[]> => {
 export const createApiToken = async (payload: {
   name: string;
   scopes: ApiTokenScope[];
+  targets: string[];
   expiresInDays: number | null;
 }): Promise<ApiTokenCreated> => {
   const response = await api.post<ApiTokenCreated>("/v1/api-tokens", payload);

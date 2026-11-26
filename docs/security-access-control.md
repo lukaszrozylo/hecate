@@ -74,7 +74,8 @@ A target owner can:
 
 - switch auto-scan, choose its scanners and set the application group, run and cancel its scans,
   trigger a `/check`
-- import an SBOM into an existing SBOM-import target (a new one needs the admin). The target is
+- import an SBOM into an existing SBOM-import target (a new one needs the admin, or an
+  [`sbom:import` token](#api-tokens)). The target is
   the one the import writes to: with no `targetName` that is the name inside the SBOM itself, so
   an SBOM naming another target needs that target's password
 - change or remove the target's own password
@@ -153,6 +154,7 @@ touching the others. Create them on **System → Access Control**.
 | --- | --- |
 | `scan:submit` | `POST /api/v1/scans` |
 | `inventory:report` | `POST /api/v1/inventory/report` |
+| `sbom:import` | `POST /api/v1/scans/import-sbom` and `POST /api/v1/scans/import-sbom/upload` |
 
 - **The token is shown once.** Hecate stores a SHA-256 hash and the first characters for telling
   tokens apart. A lost token is revoked and replaced.
@@ -160,11 +162,36 @@ touching the others. Create them on **System → Access Control**.
   with neither, scan submission answers `503`.
 - **The version report takes a token, not the SCA key**, because a report can make CVE matches
   disappear. The system password still works for people.
+- **The SBOM import takes an `sbom:import` token, not the SCA key**, for the same reason: the
+  caller writes the SBOM, and one with packages left out hides their findings. With an
+  `X-API-Key` header the import checks only the token; without one the passwords and roles work as
+  before.
 - **Managing tokens needs `SYSTEM_PASSWORD`**, also for listing them, and answers `403` without it:
   unlike the other gates this one does not open, or anyone could create a token.
 - A token without the required scope gets `403`, an unknown, expired or revoked one `401`. Wrong
   tokens count toward the same lockout as wrong passwords.
 - The inventory history names the token. `reportedBy` is free text and appears after it in brackets.
+
+### Target patterns
+
+A token with `scan:submit` or `sbom:import` can be limited to targets: **Targets** on the form, or
+`targets` in `POST /api/v1/api-tokens`, takes up to 20 patterns of target ids. `*` matches any
+characters including `/`, `?` one character, and the match is case-sensitive. A token without
+patterns writes to every target.
+
+| Pattern | Lets the token write to |
+| --- | --- |
+| `neuvector:*` | Imports with a `targetId` such as `neuvector:prod/shop/web/nginx` |
+| `sbom-import-team-a-*` | Imports named `Team A …` (the id is `sbom-import-` plus the name, lower case, spaces as `-`) |
+| `registry.example/team-a/*` | Scans of the images under `registry.example/team-a/` (the id is the image without its tag) |
+
+- The pattern applies to the target the request names, also for a check: a restricted token
+  cannot write outside its patterns, nor run checks on other references.
+- A target outside the patterns gets `403`, like a missing scope. It is not counted as a guess.
+- Patterns do not limit `inventory:report`, which writes no target.
+- A token that matches a target may also create it, and an import may replace the target's
+  application group (`group` in the request). A target's own write password does not stop a token
+  whose patterns cover the target: give such targets ids outside the token's patterns.
 
 ## Scanner sidecar
 

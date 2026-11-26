@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`sbom:import` API tokens**: a tool can import SBOMs without the system password. The token opens `POST /scans/import-sbom` and `/import-sbom/upload`; `SCA_API_KEY` does not, because an imported SBOM can hide findings. Created under System → Access Control like the other tokens.
+- **Target patterns on API tokens**: a token with `scan:submit` or `sbom:import` can be limited to target ids (`targets`, globs such as `neuvector:*` or `registry.example/team-a/*`). Outside them the token gets `403`, also for a check. Tokens without patterns work as before.
+- The SBOM import takes an optional `group` (body, or query parameter of the upload) and sets the target's application group on every import, so a tool that sends SBOMs keeps its targets grouped. Without it the group stays as it is.
 
 ### Changed
 

@@ -686,11 +686,15 @@ class ScanService:
         target_name: str | None = None,
         target_id: str | None = None,
         check: bool = False,
+        group: str | None = None,
     ) -> dict[str, Any]:
         """Import an external SBOM file. Creates target + scan + components + matched findings.
 
         As a check no target is created: the name only labels the report, and
         the scan expires like every check (scan_checks.py).
+
+        A ``group`` sets the target's application group on every import, so a
+        tool that sends SBOMs keeps it current; without one the group stays.
         """
         from app.services.scan_parser import parse_cyclonedx_sbom, parse_spdx_sbom
 
@@ -720,8 +724,11 @@ class ScanService:
                 name=target_name,
                 scanners=["sbom-import"],
                 auto_scan=False,
+                group=group,
             )
             await self.target_repo.upsert(target_doc)
+        elif existing_target and group and existing_target.get("group") != group:
+            await self.target_repo.update_group(target_id, group)
 
         # Create scan record
         started_at = datetime.now(tz=UTC)

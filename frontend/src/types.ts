@@ -1460,13 +1460,15 @@ export interface MalwareFeedResponse {
   entries: MalwareFeedEntry[];
 }
 
-export type ApiTokenScope = "scan:submit" | "inventory:report";
+export type ApiTokenScope = "scan:submit" | "inventory:report" | "sbom:import";
 
 export interface ApiToken {
   id: string;
   name: string;
   tokenPrefix: string;
   scopes: ApiTokenScope[];
+  /** Target id patterns that limit scan:submit and sbom:import; empty: every target. */
+  targets: string[];
   createdAt: string;
   expiresAt: string | null;
   lastUsedAt: string | null;

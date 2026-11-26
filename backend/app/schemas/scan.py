@@ -107,6 +107,16 @@ class SubmitScanRequest(BaseModel):
         return None if value is None else normalize_scanners(value)
 
 
+def normalize_import_group(value: str | None) -> str | None:
+    """The group an SBOM import sets: trimmed, blank means not given."""
+    if value is None or not value.strip():
+        return None
+    value = value.strip()
+    if len(value) > 200 or not value.isprintable():
+        raise ValueError("group must be at most 200 printable characters")
+    return value
+
+
 class ImportSbomRequest(BaseModel):
     """Request to import an external SBOM file."""
 
@@ -124,6 +134,11 @@ class ImportSbomRequest(BaseModel):
         description="Reuse existing target ID",
     )
     check: bool = Field(default=False, description="Import as a check: no target, report only, expires")
+    group: str | None = Field(
+        default=None,
+        max_length=200,
+        description="Application group of the target, set on every import. Omitted: the group stays as it is",
+    )
 
     model_config = {"populate_by_name": True}
 
@@ -133,6 +148,11 @@ class ImportSbomRequest(BaseModel):
         # An empty value means "not given", explicitly: the write gate resolves
         # the same target (resolve_sbom_import_target) either way.
         return value if value and value.strip() else None
+
+    @field_validator("group")
+    @classmethod
+    def _clean_group(cls, value: str | None) -> str | None:
+        return normalize_import_group(value)
 
 
 # --- Response schemas ---

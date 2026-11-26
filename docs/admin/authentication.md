@@ -105,6 +105,7 @@ What each role means in the web app, page by page: [Permissions](permissions.md)
 | Set, change or clear a target's write password | ✓ | with the current target password | with the current target password | system password, or the current target password |
 | Target writes: settings, scanners, rescan, check, cancel, VEX, dismiss, VEX sources, SBOM import into the target | ✓ | ✓ | with the target password | system or target password |
 | New targets: `POST /scans/targets`, a manual scan or SBOM import of a target that does not exist yet | ✓ | ✓ | – | system password |
+| SBOM import from a tool | ✓ | ✓ | – | an `sbom:import` token, limited to its target patterns |
 | Finding batches that span several targets | ✓ | ✓ | – | system password |
 | Inventory edits and the in-app version report | ✓ | ✓ | – | system password; pipelines use an `inventory:report` token |
 | Saved searches | ✓ | ✓ | – | system password |
