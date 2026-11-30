@@ -138,6 +138,10 @@
 .scans-group-chevron { color: var(--color-muted); transition: transform var(--dur-micro) var(--ease-out); }
 .scans-group-chevron.is-collapsed { transform: rotate(-90deg); }
 .scans-group-count { color: var(--color-muted); font-size: var(--text-xs); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* Nested groups ("cluster/namespace"): each level is indented by --group-depth, set on the row */
+.scans-targets { --group-indent: 1.25rem; }
+.scans-group-toggle, .scans-cell-target > .scans-target-title, .scans-cell-target > .scans-target-meta { margin-inline-start: calc(var(--group-depth, 0) * var(--group-indent)); }
+.scans-group-actions { display: flex; justify-content: flex-end; margin-bottom: var(--space-xs); }
 
 .scans-target-title { display: flex; align-items: center; gap: var(--space-2xs) var(--space-xs); flex-wrap: wrap; }
 /* Kind and exposure sit in the name row after the pencil; with a long name they wrap flush left. The row gap spaces them. */
