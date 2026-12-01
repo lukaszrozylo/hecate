@@ -773,6 +773,7 @@ class ScanService:
         check: bool = False,
         kind: str | None = None,
         exposure: str | None = None,
+        group: str | None = None,
     ) -> dict[str, Any]:
         """Import an external SBOM or scanner report. Creates target + scan + components + findings.
 
@@ -784,6 +785,8 @@ class ScanService:
         ``kind`` / ``exposure`` describe the system (a host, a Kubernetes node,
         internet-facing or not). Given, they are stored on the target; omitted,
         the target keeps what it has, so a cron job need not repeat them.
+        ``group`` works the same way for the target's application group, so a
+        tool that sends SBOMs keeps its targets grouped (e.g. cluster/namespace).
 
         As a check no target is created: the name only labels the report, and
         the scan expires like every check (scan_checks.py).
@@ -855,12 +858,15 @@ class ScanService:
                 auto_scan=False,
                 kind=kind,
                 exposure=exposure,
+                group=group,
             )
             await self.target_repo.upsert(target_doc)
         elif existing_target and (kind or exposure):
             await self.target_repo.update_classification(
                 target_id, {k: v for k, v in (("kind", kind), ("exposure", exposure)) if v},
             )
+        if existing_target and group and existing_target.get("group") != group:
+            await self.target_repo.update_group(target_id, group)
 
         # Create scan record
         started_at = datetime.now(tz=UTC)

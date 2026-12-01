@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 
 from fastapi import Depends, Header, Query, HTTPException, Request
 
@@ -55,8 +56,14 @@ from app.core.auth_throttle import (
 )
 from app.core.config import settings
 from app.core.passwords import secret_equals, verify_password
-from app.schemas.api_token import SCOPE_INVENTORY_REPORT, SCOPE_INVENTORY_SYNC, SCOPE_SBOM_IMPORT, SCOPE_SCAN_SUBMIT
-from app.services.api_token_service import get_api_token_service, looks_like_token
+from app.schemas.api_token import (
+    SCOPE_INVENTORY_REPORT,
+    SCOPE_INVENTORY_SYNC,
+    SCOPE_SBOM_IMPORT,
+    SCOPE_SCAN_SUBMIT,
+    TARGET_SCOPES,
+)
+from app.services.api_token_service import get_api_token_service, looks_like_token, token_allows_target
 from app.services.scan_service import resolve_sbom_import_target, ScanService, get_scan_service
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -204,11 +211,19 @@ async def _require_configured_admin(request: Request, x_system_password: str | N
     )
 
 
-async def _authorize_api_token(request: Request, x_api_key: str, scope: str, key: str) -> str | None:
+async def _authorize_api_token(
+    request: Request,
+    x_api_key: str,
+    scope: str,
+    key: str,
+    target: Callable[[], Awaitable[str | None]] | None = None,
+) -> str | None:
     """Return the name of a valid token holding ``scope``, ``None`` for an unknown one.
 
     A token without the scope is a real credential, so it gets a 403 and neither
-    counts as a guess nor clears the counter for this route.
+    counts as a guess nor clears the counter for this route. The same holds for
+    a token whose target patterns do not cover the target the request names:
+    ``target`` resolves it, and is only awaited for a restricted token.
     """
     if not looks_like_token(x_api_key):
         return None
@@ -217,6 +232,14 @@ async def _authorize_api_token(request: Request, x_api_key: str, scope: str, key
         return None
     if scope not in token["scopes"]:
         raise HTTPException(status_code=403, detail=f"API token lacks the {scope} scope.")
+    if scope in TARGET_SCOPES and token.get("targets"):
+        target_id = await target() if target is not None else None
+        if not token_allows_target(token, target_id):
+            raise HTTPException(
+                status_code=403,
+                detail=f"API token may not write to target {target_id!r}." if target_id else
+                "API token is limited to targets and the request names none.",
+            )
     record_auth_result(key, True)
     note_credential(request, "api_token", name=token["name"])
     return token["name"]
@@ -232,7 +255,20 @@ async def verify_sca_api_key(
         record_auth_result(key, True)
         note_credential(request, "sca_api_key")
         return
-    if await _authorize_api_token(request, x_api_key, SCOPE_SCAN_SUBMIT, key) is not None:
+
+    async def scan_target() -> str | None:
+        # The target the scan writes to, derived as the scan does. A check
+        # writes none, but a restricted token still has to name one it covers.
+        body = await _safe_json(request)
+        target, target_type = body.get("target"), body.get("type")
+        if not isinstance(target, str) or not isinstance(target_type, str) or not target.strip():
+            return None
+        try:
+            return ScanService._derive_target_id(target, target_type)
+        except Exception:
+            return None
+
+    if await _authorize_api_token(request, x_api_key, SCOPE_SCAN_SUBMIT, key, scan_target) is not None:
         return
     if not settings.sca_api_key:
         service = await get_api_token_service()
@@ -573,16 +609,22 @@ async def require_target_password_change(
 
 
 async def _authorize_sbom_import_token(
-    request: Request, x_api_key: str, target_id: str | None, service: ScanService
+    request: Request, x_api_key: str, target_id: str | None, service: ScanService, named_target: str | None = None
 ) -> None:
     """An ``sbom:import`` token: a new target, a check or an existing SBOM-import target.
 
     Hosts and Kubernetes nodes push their SBOMs from cron or Ansible with it,
     so it must not reach further: a repository or image target is refused, and
     a wrong token fails outright instead of falling through to the password gate.
+    A token with target patterns also needs ``named_target`` (the target the
+    request names, also for a check) to match one of them.
     """
     key = enforce_auth_throttle(request, API_KEY_SECRET)
-    if await _authorize_api_token(request, x_api_key, SCOPE_SBOM_IMPORT, key) is None:
+
+    async def named() -> str | None:
+        return named_target
+
+    if await _authorize_api_token(request, x_api_key, SCOPE_SBOM_IMPORT, key, named) is None:
         record_auth_result(key, False)
         raise HTTPException(status_code=401, detail="Invalid API key")
     target = await service.target_repo.get(target_id) if target_id else None
@@ -614,11 +656,12 @@ async def require_target_write_sbom_import(
         _model_field(body, "targetName", "target_name"),
         _model_field(body, "targetId", "target_id"),
     )
+    named_target = target_id
     if body.get("check") is True:
         # A check writes into no target: an editor or the admin, never a target password.
         target_id = None
     if x_api_key is not None:
-        await _authorize_sbom_import_token(request, x_api_key, target_id, service)
+        await _authorize_sbom_import_token(request, x_api_key, target_id, service, named_target)
         return
     await _authorize_target(
         request,
@@ -654,7 +697,7 @@ async def require_target_write_sbom_upload(
     Starlette caches the parsed form, and the handler reads the same upload.
     """
     sbom: dict = {}
-    if check:
+    if check and x_api_key is None:
         # A check writes into no target: an editor or the admin, never a target password.
         target_id = None
     else:
@@ -662,7 +705,9 @@ async def require_target_write_sbom_upload(
             sbom = await _uploaded_sbom(request)
         _, target_id = resolve_sbom_import_target(sbom, format, target_name, None)
     if x_api_key is not None:
-        await _authorize_sbom_import_token(request, x_api_key, target_id, service)
+        # A restricted token must name a target it covers, also for a check.
+        named_target = target_id
+        await _authorize_sbom_import_token(request, x_api_key, None if check else target_id, service, named_target)
         return
     await _authorize_target(
         request,

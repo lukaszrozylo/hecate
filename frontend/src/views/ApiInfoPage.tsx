@@ -86,8 +86,8 @@ export const ApiInfoPage = () => {
           )}
           <code>X-API-Key</code>
           {t(
-            " header. The scope scan:submit opens scan submission, inventory:report the version report, sbom:import the SBOM and scanner report import, inventory:sync server lists. Scan submission also accepts the ",
-            "-Header. Der Scope scan:submit öffnet die Scan-Einreichung, inventory:report die Versionsmeldung, sbom:import den Import von SBOMs und Scanner-Berichten, inventory:sync Serverlisten. Die Scan-Einreichung akzeptiert auch die Umgebungsvariable "
+            " header. The scope scan:submit opens scan submission, inventory:report the version report, sbom:import the SBOM and scanner report import, inventory:sync server lists. A token with scan:submit or sbom:import can be limited to target id patterns. Scan submission also accepts the ",
+            "-Header. Der Scope scan:submit öffnet die Scan-Einreichung, inventory:report die Versionsmeldung, sbom:import den Import von SBOMs und Scanner-Berichten, inventory:sync Serverlisten. Ein Token mit scan:submit oder sbom:import lässt sich auf Muster von Target-IDs beschränken. Die Scan-Einreichung akzeptiert auch die Umgebungsvariable "
           )}
           <code>SCA_API_KEY</code>
           {t(" environment variable.", ".")}

@@ -31,6 +31,7 @@ from app.schemas.scan import (
     ConsolidatedSbomResponse,
     ConsolidatedTargetSchema,
     ImportSbomRequest,
+    normalize_import_group,
     normalize_scanners,
     SbomComponentListResponse,
     SbomComponentResponse,
@@ -820,6 +821,7 @@ async def import_sbom(
             check=request.check,
             kind=request.kind,
             exposure=request.exposure,
+            group=request.group,
         )
         summary = result.get("summary")
         return SubmitScanResponse(
@@ -847,6 +849,7 @@ async def import_sbom_upload(
     check: bool = Query(default=False, description="Import as a check: no target, report only, expires"),
     kind: TargetKind | None = Query(default=None, description="host, kubernetes-node, container or other"),
     exposure: TargetExposure | None = Query(default=None, description="internet or internal"),
+    group: str | None = Query(default=None, description="Application group of the target, set on every import"),
     _auth: None = Depends(require_target_write_sbom_upload),
     service: ScanService = Depends(get_scan_service),
 ) -> SubmitScanResponse:
@@ -869,6 +872,7 @@ async def import_sbom_upload(
             check=check,
             kind=kind,
             exposure=exposure,
+            group=normalize_import_group(group),
         )
         summary = result.get("summary")
         return SubmitScanResponse(

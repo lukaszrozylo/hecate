@@ -15,8 +15,11 @@
 .api-tokens-value code { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-outlier); font-size: var(--text-sm); }
 
 .api-tokens-scope-list span { display: block; }
+.api-tokens-targets { grid-column: 1 / -1; grid-row: 2; }
+.api-tokens-hint { color: var(--color-muted); font-weight: 400; }
 
 @media (max-width: 40rem) {
   .api-tokens-form { grid-template-columns: minmax(0, 1fr); }
+  .api-tokens-targets { grid-row: auto; }
   .api-tokens-table td[data-label]::before { content: attr(data-label) ": "; color: var(--color-muted); }
 }

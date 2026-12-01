@@ -25,7 +25,7 @@ async def create_api_token(
     await audit_service.record_event(
         "api_token_created",
         metadata={"label": "API token created", "tokenName": created.name},
-        result={"name": created.name, "scopes": created.scopes},
+        result={"name": created.name, "scopes": created.scopes, "targets": created.targets},
     )
     return created
 

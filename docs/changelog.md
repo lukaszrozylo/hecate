@@ -11,6 +11,13 @@ generated from it on every semver tag. The format follows
     and tells you whether an update is available. See [Deployment](deployment.md#updating)
     for the upgrade command.
 
+## [Unreleased]
+
+### Added
+
+- **API tokens: target patterns.** A token with `scan:submit` or `sbom:import` can be limited to target ids: **Targets** on the token form, `targets` in `POST /api/v1/api-tokens`, up to 20 patterns with `*` and `?` (`k8s:*`, `registry.example/team-a/*`; without wildcards one target). A request for another target gets `403`, not counted as a guess; a check must name a covered target too. Tokens without patterns work as before, and the inventory scopes are not limited. The token list shows the patterns.
+- **SBOM import: `group`.** `POST /api/v1/scans/import-sbom` (field) and `/upload` (query) take the target's application group and set it when given, like `kind` and `exposure`, so a tool that pushes SBOMs per cluster and namespace keeps its targets grouped.
+
 ## [2.5.0-beta.2] - 2026-11-28
 
 > **Existing instances: add the `osv-db` volume to the scanner.** A target with *no external lookups* has OSV-Scanner match against a local copy of the OSV database (npm's alone is about 220 MB). Without a volume that copy sits on the scanner's `/tmp` tmpfs and is downloaded again after every restart. Like the `grype-db` volume, add to your own `docker-compose.yml`:

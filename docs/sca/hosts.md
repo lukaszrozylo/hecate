@@ -42,7 +42,9 @@ install.
 On **System → Access Control → API tokens**, create a token with the scope **Import SBOMs (hosts,
 nodes)** (`sbom:import`). It opens the two SBOM import endpoints and nothing else: it creates new
 SBOM-import targets and writes existing ones, and is refused for repository and image targets. Give
-each fleet or tool its own token, so one can be revoked alone.
+each fleet or tool its own token, so one can be revoked alone, and limit it to the target ids that
+fleet or tool owns ([target patterns](../security-access-control.md#target-patterns)), so one source
+cannot overwrite the targets of another.
 
 ## 2. Produce the SBOM on the system
 
@@ -78,8 +80,10 @@ curl -fsS -X POST \
 - `kind` is `host`, `kubernetes-node`, `container` or `other`; `exposure` is `internet` or `internal`.
   Both are optional and only set when given, so a cron job doesn't have to repeat them, and a value
   changed on the target page stays until a push sends another one.
+- `group` sets the target's application group the same way (only when given), e.g.
+  `group=prod-cluster/shop` for a cluster and namespace.
 - The JSON endpoint `POST /api/v1/scans/import-sbom` takes the same as fields: `sbom`, `targetName`,
-  `kind`, `exposure`.
+  `kind`, `exposure`, `group`, and `targetId` to pick the target id itself.
 
 The request waits until the SBOM is matched: a few seconds, longer on the first push after a scanner
 restart, while Grype loads its database. Spread the schedule (a random delay) when hundreds of hosts
@@ -180,7 +184,9 @@ status. A deployment pipeline can keep the versions current through the version 
 
 The same import serves them: push the SBOM of each node with `kind=kubernetes-node`, and of each
 running workload with `kind=container`. A tool that already produces these SBOMs, such as NeuVector,
-only needs a small job that posts each CycloneDX or SPDX file it exports. Container *images* you build
+only needs a small job that posts each CycloneDX or SPDX file it exports. With many clusters, a
+stable `targetId` per workload (e.g. `k8s:<cluster>/<namespace>/<workload>/<container>`), a token
+limited to `k8s:*` and `group=<cluster>/<namespace>` keep each tool's targets apart and grouped. Container *images* you build
 or pull are better scanned as image targets (**New scan**), which also runs the image-only checks.
 
 ## Where it shows

@@ -15,6 +15,11 @@ import { DocsLink } from "./DocsLink";
 import { useToastContext } from "./ToastProvider";
 
 const DEFAULT_EXPIRY = "365";
+const TARGET_SCOPES: ApiTokenScope[] = ["scan:submit", "sbom:import"];
+
+/** The target patterns typed into the form: comma or newline separated, blanks dropped. */
+const parseTargetPatterns = (value: string): string[] =>
+  Array.from(new Set(value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean)));
 
 /**
  * Admin manager for API tokens (System, Access Control). A token carries scopes
@@ -29,6 +34,7 @@ export const ApiTokenPanel = () => {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<ApiTokenScope[]>(["scan:submit"]);
   const [expiry, setExpiry] = useState(DEFAULT_EXPIRY);
+  const [targets, setTargets] = useState("");
   const [created, setCreated] = useState<ApiTokenCreated | null>(null);
   const [copied, setCopied] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -59,6 +65,8 @@ export const ApiTokenPanel = () => {
     { value: "inventory:sync", label: t("Sync server lists", "Serverlisten abgleichen") },
   ];
 
+  const writesTargets = scopes.some((scope) => TARGET_SCOPES.includes(scope));
+
   const toggleScope = (scope: ApiTokenScope) => {
     setScopes((current) => (current.includes(scope) ? current.filter((s) => s !== scope) : [...current, scope]));
   };
@@ -69,6 +77,7 @@ export const ApiTokenPanel = () => {
       const token = await createApiToken({
         name: name.trim(),
         scopes,
+        targets: writesTargets ? parseTargetPatterns(targets) : [],
         expiresInDays: expiry ? Number(expiry) : null,
       });
       setTokens((current) => [token, ...current]);
@@ -76,6 +85,7 @@ export const ApiTokenPanel = () => {
       setName("");
       setScopes(["scan:submit"]);
       setExpiry(DEFAULT_EXPIRY);
+      setTargets("");
     } catch {
       showToast(t("Failed to create the token.", "Token konnte nicht erstellt werden."), "error");
     } finally {
@@ -180,6 +190,28 @@ export const ApiTokenPanel = () => {
                 <option value="">{t("Never", "Nie")}</option>
               </select>
             </label>
+            <label className="api-tokens-field api-tokens-targets">
+              <span>{t("Targets", "Targets")}</span>
+              <input
+                className="system-input mono"
+                value={targets}
+                onChange={(event) => setTargets(event.target.value)}
+                placeholder="k8s:*, registry.example/team-a/*"
+                disabled={!writesTargets}
+                aria-describedby="api-tokens-targets-hint"
+              />
+              <small id="api-tokens-targets-hint" className="api-tokens-hint">
+                {writesTargets && parseTargetPatterns(targets).length === 0
+                  ? t(
+                      "Empty: the token may write to every target. Patterns of target ids (* and ?) limit scan:submit and sbom:import.",
+                      "Leer: Das Token darf in jedes Target schreiben. Muster von Target-IDs (* und ?) beschränken scan:submit und sbom:import."
+                    )
+                  : t(
+                      "Optional, comma separated. Patterns of target ids (* and ?) that limit scan:submit and sbom:import.",
+                      "Optional, durch Kommas getrennt. Muster von Target-IDs (* und ?), die scan:submit und sbom:import beschränken."
+                    )}
+              </small>
+            </label>
             <button
               type="submit"
               className="btn-primary"
@@ -223,6 +255,7 @@ export const ApiTokenPanel = () => {
                     <th scope="col">{t("Name", "Name")}</th>
                     <th scope="col">{t("Token", "Token")}</th>
                     <th scope="col">{t("Scopes", "Scopes")}</th>
+                    <th scope="col">{t("Targets", "Targets")}</th>
                     <th scope="col">{t("Expires", "Läuft ab")}</th>
                     <th scope="col">{t("Last used", "Zuletzt benutzt")}</th>
                     <th scope="col" className="scan-target-access-actions-head">{t("Actions", "Aktionen")}</th>
@@ -237,6 +270,13 @@ export const ApiTokenPanel = () => {
                         {token.scopes.map((scope) => (
                           <span key={scope}>{scope}</span>
                         ))}
+                      </td>
+                      <td className="mono api-tokens-scope-list" data-label={t("Targets", "Targets")}>
+                        {!token.scopes.some((scope) => TARGET_SCOPES.includes(scope))
+                          ? "–"
+                          : (token.targets ?? []).length === 0
+                            ? t("All", "Alle")
+                            : token.targets.map((pattern) => <span key={pattern}>{pattern}</span>)}
                       </td>
                       <td data-label={t("Expires", "Läuft ab")}>
                         {token.expired

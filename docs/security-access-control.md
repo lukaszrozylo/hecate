@@ -174,6 +174,30 @@ touching the others. Create them on **System → Access Control**.
   tokens count toward the same lockout as wrong passwords.
 - The inventory history names the token. `reportedBy` is free text and appears after it in brackets.
 
+### Target patterns
+
+A token with `scan:submit` or `sbom:import` can be limited to targets: **Targets** on the form, or
+`targets` in `POST /api/v1/api-tokens`, takes up to 20 patterns of target ids. `*` matches any
+characters including `/`, `?` one character, and the match is case-sensitive. A pattern without
+wildcards limits the token to one target. A token without patterns writes to every target it may
+write today.
+
+| Pattern | Lets the token write to |
+| --- | --- |
+| `k8s:*` | Imports with a `targetId` such as `k8s:prod/shop/web/nginx` |
+| `sbom-import-web-*` | Imports named `web-…` (the id is `sbom-import-` plus the name, lower case, spaces as `-`) |
+| `registry.example/team-a/*` | Scans of the images under `registry.example/team-a/` (the id is the image without its tag) |
+
+- The pattern applies to the target the request names, also for a check: a restricted token
+  cannot write outside its patterns, nor run checks on other references.
+- A target outside the patterns gets `403`, like a missing scope. It is not counted as a guess.
+- The patterns narrow a scope, they never widen it: an `sbom:import` token still writes only new
+  and SBOM-import targets.
+- Patterns do not limit `inventory:report` and `inventory:sync`, which write no scan target.
+- A token that matches a target may also create it, and an import may replace the target's
+  application group (`group` in the request). A target's own write password does not stop a token
+  whose patterns cover the target: give such targets ids outside the token's patterns.
+
 ## Scanner sidecar
 
 The sidecar has an API of its own: it starts scanners on whatever it is told to fetch, and it holds

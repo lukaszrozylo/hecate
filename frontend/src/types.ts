@@ -1608,6 +1608,8 @@ export interface ApiToken {
   name: string;
   tokenPrefix: string;
   scopes: ApiTokenScope[];
+  /** Target id patterns that limit scan:submit and sbom:import; empty: every target. */
+  targets: string[];
   createdAt: string;
   expiresAt: string | null;
   lastUsedAt: string | null;

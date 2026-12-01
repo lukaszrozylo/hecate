@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from fnmatch import fnmatchcase
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -30,6 +31,18 @@ def looks_like_token(value: str) -> bool:
     return value.startswith(TOKEN_PREFIX) and len(value) <= _MAX_TOKEN_LENGTH
 
 
+def token_allows_target(document: dict[str, Any], target_id: str | None) -> bool:
+    """Whether a token may write to ``target_id``. A token without patterns may write anywhere.
+
+    The patterns are globs on the target id, case-sensitive, and ``*`` also
+    matches ``/``. A restricted token never writes without a named target.
+    """
+    patterns = document.get("targets") or []
+    if not patterns:
+        return True
+    return target_id is not None and any(fnmatchcase(target_id, pattern) for pattern in patterns)
+
+
 def _is_expired(document: dict[str, Any], now: datetime) -> bool:
     expires_at = document.get("expires_at")
     return expires_at is not None and expires_at <= now
@@ -41,6 +54,7 @@ def _to_response(document: dict[str, Any], now: datetime) -> dict[str, Any]:
         "name": document["name"],
         "token_prefix": document["token_prefix"],
         "scopes": document["scopes"],
+        "targets": document.get("targets") or [],
         "created_at": document["created_at"],
         "expires_at": document.get("expires_at"),
         "last_used_at": document.get("last_used_at"),
@@ -67,6 +81,7 @@ class ApiTokenService:
             "token_hash": _hash_token(token),
             "token_prefix": token[:_VISIBLE_PREFIX_LENGTH],
             "scopes": sorted(set(request.scopes)),
+            "targets": sorted(set(request.targets)),
             "created_at": now,
             "expires_at": now + timedelta(days=days) if days else None,
             "last_used_at": None,

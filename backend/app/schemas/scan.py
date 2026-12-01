@@ -112,6 +112,19 @@ class SubmitScanRequest(BaseModel):
         return None if value is None else normalize_scanners(value)
 
 
+IMPORT_GROUP_MAX_LENGTH = 200
+
+
+def normalize_import_group(value: str | None) -> str | None:
+    """The group an SBOM import sets: trimmed, blank means not given."""
+    if value is None or not value.strip():
+        return None
+    value = value.strip()
+    if len(value) > IMPORT_GROUP_MAX_LENGTH or not value.isprintable():
+        raise ValueError(f"group must be at most {IMPORT_GROUP_MAX_LENGTH} printable characters")
+    return value
+
+
 class ImportSbomRequest(BaseModel):
     """Request to import an external SBOM file or scanner report."""
 
@@ -139,8 +152,17 @@ class ImportSbomRequest(BaseModel):
     exposure: TargetExposure | None = Field(
         default=None, description="internet when the system is reachable from the internet; left as it is when omitted",
     )
+    group: str | None = Field(
+        default=None,
+        description="Application group of the target, set on every import; left as it is when omitted",
+    )
 
     model_config = {"populate_by_name": True}
+
+    @field_validator("group")
+    @classmethod
+    def _clean_group(cls, value: str | None) -> str | None:
+        return normalize_import_group(value)
 
     @field_validator("target_name", "target_id")
     @classmethod
