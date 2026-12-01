@@ -19,6 +19,8 @@ generated from it on every semver tag. The format follows
 
 ### Fixed
 
+- **Targets tab: all targets.** The tab and the target filters of the other tabs read every target page by page. Before, they showed only the first 100, so with many SBOM imports most targets were missing.
+
 ## [2.6.0] - 2026-12-08
 
 ### Added
