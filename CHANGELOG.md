@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Targets tab: all targets.** The tab, and the target filters of the other tabs, read every target page by page; before, they showed only the first 100, so with many SBOM imports most targets were missing.
 - **Targets tab: nested application groups.** A `/` in a target's application group starts a new level, so a group like `prod-cluster/shop` shows as a tree (`prod-cluster` › `shop` › targets) that a tool sending SBOMs per cluster and namespace can fill. Each level shows its target count and the severity rollup of everything below it. Groups are now collapsed until opened (the choice is remembered in the browser); a search opens every group with a match, and **Expand all groups** / **Collapse all groups** switch them at once. Groups without `/` stay one level, and ungrouped targets stay open at the end.
 
 ## [2.5.0-beta.2] - 2026-11-28
